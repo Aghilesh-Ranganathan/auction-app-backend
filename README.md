@@ -1,8 +1,7 @@
 # Online Auction Backend
 
 Node.js + Express + TypeScript + PostgreSQL (Prisma). Admins publish products; each published product gets one
-**24-hour auction**; users bid; the highest valid bidder at close wins. Domain language lives in
-[`../CONTEXT.md`](../CONTEXT.md); key decisions in [`../docs/adr`](../docs/adr).
+**24-hour auction**; users bid; the highest valid bidder at close wins.
 
 **API guide (payloads & responses for every endpoint): [`docs/API.md`](docs/API.md)** — regenerate with `npm run docs:api`. Swagger UI: `/api/docs`.
 
