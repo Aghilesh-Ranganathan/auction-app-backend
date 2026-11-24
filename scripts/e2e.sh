@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DB=auction_e2e
-export DATABASE_URL="postgresql://auction:auction@localhost:5433/${DB}?schema=public"
+export DATABASE_URL="postgresql://auction:auction@localhost:5434/${DB}?schema=public"
 export JWT_ACCESS_SECRET=e2e-secret-e2e-secret BCRYPT_ROUNDS=4 NODE_ENV=production ENABLE_JOBS=true
 export SEED_ADMIN_EMAIL=admin@e2e.dev SEED_ADMIN_PASSWORD='E2ePassw0rd!' SEED_ADMIN_PHONE=+919000000000
 export UPLOAD_DIR=.e2e-uploads PUBLIC_BASE_URL=http://localhost:3201

@@ -2,7 +2,7 @@ import { execSync } from 'child_process';
 import { PrismaClient } from '@prisma/client';
 
 export default async function setup() {
-  const url = process.env.TEST_DATABASE_URL ?? 'postgresql://auction:auction@localhost:5433/auction_test?schema=public';
+  const url = process.env.TEST_DATABASE_URL ?? 'postgresql://auction:auction@localhost:5434/auction_test?schema=public';
   // Create the test database if missing (connect to the maintenance DB first).
   const admin = new PrismaClient({ datasources: { db: { url: url.replace(/\/auction_test/, '/postgres') } } });
   try {

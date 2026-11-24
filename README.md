@@ -11,7 +11,7 @@ Node.js + Express + TypeScript + PostgreSQL (Prisma). Admins publish products; e
 ```bash
 cp .env.example .env            # edit secrets
 npm install
-npm run db:up                   # Postgres 16 in Docker on localhost:5433
+npm run db:up                   # Postgres 16 in Docker on localhost:5434
 npm run db:deploy               # apply migrations   (use `npm run db:migrate` while developing)
 npm run db:seed                 # admin user + the 9 base categories
 npm run db:seed:sample          # optional: realistic sample users, products, auctions, bids

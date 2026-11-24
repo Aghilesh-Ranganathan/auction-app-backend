@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DB=auction_docs
-export DATABASE_URL="postgresql://auction:auction@localhost:5433/${DB}?schema=public"
+export DATABASE_URL="postgresql://auction:auction@localhost:5434/${DB}?schema=public"
 export NODE_ENV=test JWT_ACCESS_SECRET=docs-secret-docs-secret BCRYPT_ROUNDS=4 ENABLE_JOBS=false
 export SEED_ADMIN_EMAIL=admin@example.com SEED_ADMIN_PASSWORD='Admin@12345' SEED_ADMIN_PHONE=+919999999999
 export UPLOAD_DIR=.docs-uploads

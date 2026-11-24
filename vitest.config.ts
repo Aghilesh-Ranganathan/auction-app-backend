@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-const base = process.env.TEST_DATABASE_URL ?? 'postgresql://auction:auction@localhost:5433/auction_test?schema=public';
+const base = process.env.TEST_DATABASE_URL ?? 'postgresql://auction:auction@localhost:5434/auction_test?schema=public';
 
 export default defineConfig({
   test: {
