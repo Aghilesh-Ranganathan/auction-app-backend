@@ -1218,7 +1218,7 @@ The home-screen feed. Money values are **strings** with 2 decimals. The reserve 
 | `category` | slug | | e.g. `mobiles` |
 | `search` | text | | matches name and description |
 | `status` | `ACTIVE` \| `SCHEDULED` \| `COMPLETED` \| `NO_BIDS` \| `RESERVE_NOT_MET` | `ACTIVE` | `CANCELLED` is not public |
-| `condition` | comma list | | `NEW,LIKE_NEW,GOOD,FAIR,POOR` |
+| `condition` | comma list of codes from `GET /conditions` | | `NEW,LIKE_NEW` |
 | `minPrice` / `maxPrice` | number | | applies to current bid, or starting price when no bids |
 | `sortBy` | `endingSoon` \| `newest` \| `highestBid` | `endingSoon` | |
 | `page` / `limit` | int | 1 / 20 | limit max 100 |

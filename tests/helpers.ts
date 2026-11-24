@@ -12,6 +12,9 @@ export async function resetDb() {
   await prisma.$executeRawUnsafe(
     'TRUNCATE notifications, auction_winners, bids, auctions, product_images, products, categories, refresh_sessions, users RESTART IDENTITY CASCADE',
   );
+  // Conditions are reference data seeded by migration: drop ones created by tests and restore the base five.
+  await prisma.$executeRawUnsafe(`DELETE FROM conditions WHERE code NOT IN ('NEW', 'LIKE_NEW', 'GOOD', 'FAIR', 'POOR')`);
+  await prisma.$executeRawUnsafe('UPDATE conditions SET is_active = true');
 }
 
 let n = 0;

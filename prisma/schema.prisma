@@ -17,14 +17,6 @@ enum UserStatus {
   BLOCKED
 }
 
-enum ProductCondition {
-  NEW
-  LIKE_NEW
-  GOOD
-  FAIR
-  POOR
-}
-
 enum ProductStatus {
   DRAFT
   PUBLISHED
@@ -93,27 +85,45 @@ model Category {
   @@map("categories")
 }
 
-model Product {
-  id          String           @id @default(uuid()) @db.Uuid
-  categoryId  String           @map("category_id") @db.Uuid
-  createdBy   String           @map("created_by") @db.Uuid
+// Product conditions are managed by admins like categories. Products reference a condition by its stable
+// `code` (e.g. "LIKE_NEW"), so API payloads and filters keep using the code; `name` is the display label.
+model Condition {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
   name        String
-  slug        String           @unique
-  description String
-  condition   ProductCondition
-  status      ProductStatus    @default(DRAFT)
-  // Auction terms are captured at draft time and frozen on publish.
-  startingPrice    Decimal  @map("starting_price") @db.Decimal(12, 2)
-  minimumIncrement Decimal  @map("minimum_increment") @db.Decimal(12, 2)
-  reservePrice     Decimal? @map("reserve_price") @db.Decimal(12, 2)
-  currency         String   @db.VarChar(3)
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  description String?
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  category Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  creator  User           @relation(fields: [createdBy], references: [id], onDelete: Restrict)
-  images   ProductImage[]
-  auction  Auction?
+  products Product[]
+
+  @@map("conditions")
+}
+
+model Product {
+  id               String        @id @default(uuid()) @db.Uuid
+  categoryId       String        @map("category_id") @db.Uuid
+  createdBy        String        @map("created_by") @db.Uuid
+  name             String
+  slug             String        @unique
+  description      String
+  condition        String
+  status           ProductStatus @default(DRAFT)
+  // Auction terms are captured at draft time and frozen on publish.
+  startingPrice    Decimal       @map("starting_price") @db.Decimal(12, 2)
+  minimumIncrement Decimal       @map("minimum_increment") @db.Decimal(12, 2)
+  reservePrice     Decimal?      @map("reserve_price") @db.Decimal(12, 2)
+  currency         String        @db.VarChar(3)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  category     Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  conditionRef Condition      @relation(fields: [condition], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  creator      User           @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  images       ProductImage[]
+  auction      Auction?
 
   @@index([categoryId, status])
   @@map("products")

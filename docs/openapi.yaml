@@ -98,13 +98,7 @@ components:
           type: string
           format: uuid
         condition:
-          type: string
-          enum:
-          - NEW
-          - LIKE_NEW
-          - GOOD
-          - FAIR
-          - POOR
+          $ref: '#/components/schemas/Condition'
         startingPrice:
           type: string
           example: '1000.00'
@@ -189,6 +183,36 @@ components:
           type: boolean
         productCount:
           type: integer
+    ConditionOption:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/Condition'
+        name:
+          type: string
+          example: Like new
+        description:
+          type: string
+          nullable: true
+    AdminCondition:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          $ref: '#/components/schemas/Condition'
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        sortOrder:
+          type: integer
+        isActive:
+          type: boolean
+        productCount:
+          type: integer
     Image:
       type: object
       properties:
@@ -198,12 +222,8 @@ components:
           type: integer
     Condition:
       type: string
-      enum:
-      - NEW
-      - LIKE_NEW
-      - GOOD
-      - FAIR
-      - POOR
+      description: Condition code of an active condition from GET /conditions (base codes NEW, LIKE_NEW, GOOD, FAIR, POOR; admins can add more).
+      example: LIKE_NEW
     AuctionStatus:
       type: string
       enum:
@@ -960,6 +980,29 @@ paths:
         '400': *id005
         '404':
           $ref: '#/components/responses/Err'
+  /conditions:
+    get:
+      tags:
+      - Catalog
+      summary: List active product conditions (ordered)
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConditionOption'
+                  meta:
+                    type: object
   /products:
     get:
       tags:
@@ -1318,6 +1361,171 @@ paths:
         '400': *id005
         '401': *id006
         '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                isActive:
+                  type: boolean
+              required:
+              - isActive
+  /admin/conditions:
+    get:
+      tags:
+      - Admin
+      summary: List all conditions with product counts
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminCondition'
+                  meta:
+                    type: object
+        '400':
+          $ref: '#/components/responses/Err'
+        '401':
+          $ref: '#/components/responses/Err'
+        '403':
+          $ref: '#/components/responses/Err'
+    post:
+      tags:
+      - Admin
+      summary: Create condition (code is generated from the name and never changes)
+      security:
+      - bearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/AdminCondition'
+                  meta:
+                    type: object
+        '400':
+          $ref: '#/components/responses/Err'
+        '401':
+          $ref: '#/components/responses/Err'
+        '403':
+          $ref: '#/components/responses/Err'
+        '409':
+          $ref: '#/components/responses/Err'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  example: Refurbished
+                description:
+                  type: string
+              required:
+              - name
+  /admin/conditions/{id}:
+    patch:
+      tags:
+      - Admin
+      summary: Rename, describe or reorder a condition
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/AdminCondition'
+                  meta:
+                    type: object
+        '400':
+          $ref: '#/components/responses/Err'
+        '401':
+          $ref: '#/components/responses/Err'
+        '403':
+          $ref: '#/components/responses/Err'
+        '404':
+          $ref: '#/components/responses/Err'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                sortOrder:
+                  type: integer
+  /admin/conditions/{id}/status:
+    patch:
+      tags:
+      - Admin
+      summary: Show / hide a condition (hidden ones cannot be used for new products)
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/AdminCondition'
+                  meta:
+                    type: object
+        '400':
+          $ref: '#/components/responses/Err'
+        '401':
+          $ref: '#/components/responses/Err'
+        '403':
+          $ref: '#/components/responses/Err'
         '404':
           $ref: '#/components/responses/Err'
       requestBody:

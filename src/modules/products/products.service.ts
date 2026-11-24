@@ -7,6 +7,7 @@ import { D, money } from '../../common/utils/money';
 import { pageArgs } from '../../common/utils/pagination';
 import { uniqueSlug } from '../../common/utils/slug';
 import { auctionInclude, baseView } from '../auctions/auctions.view';
+import { conditionsService } from '../conditions/conditions.service';
 import { sniffImage, storage } from '../storage/storage';
 import { adminProductsQuery, createProductSchema, publicProductsQuery, updateProductSchema } from './products.validation';
 
@@ -97,6 +98,7 @@ export const productsService = {
 
   create: async (adminId: string, input: z.infer<typeof createProductSchema>) => {
     await assertActiveCategory(input.categoryId);
+    await conditionsService.assertActive(input.condition);
     const p = await prisma.product.create({
       data: {
         name: input.name,
@@ -124,6 +126,7 @@ export const productsService = {
       if (locked.length) throw conflict('PRODUCT_FIELD_LOCKED', 'These fields cannot change after publishing', { fields: locked });
     }
     if (input.categoryId) await assertActiveCategory(input.categoryId);
+    if (input.condition && input.condition !== p.condition) await conditionsService.assertActive(input.condition);
     const startingPrice = input.startingPrice ?? money(p.startingPrice)!;
     const reserve = input.reservePrice === undefined ? money(p.reservePrice) : input.reservePrice;
     if (reserve && Number(reserve) < Number(startingPrice)) throw badRequest('INVALID_RESERVE', 'Reserve price must be at least the starting price');
