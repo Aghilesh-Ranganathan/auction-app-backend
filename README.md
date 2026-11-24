@@ -6,6 +6,10 @@ Node.js + Express + TypeScript + PostgreSQL (Prisma). Admins publish products; e
 
 **API guide (payloads & responses for every endpoint): [`docs/API.md`](docs/API.md)** — regenerate with `npm run docs:api`. Swagger UI: `/api/docs`.
 
+> **Frontend:** the Expo app (Android, iOS and web) that uses this API lives in
+> **[auction-app-frontend](https://github.com/Aghilesh-Ranganathan/auction-app-frontend)**. When running it in a
+> browser, add its dev origin (`http://localhost:8081`) to `CORS_ORIGINS`.
+
 ## Quick start
 
 ```bash
