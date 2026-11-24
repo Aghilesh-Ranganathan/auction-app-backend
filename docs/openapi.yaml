@@ -1,0 +1,1919 @@
+openapi: 3.0.3
+info:
+  title: Online Auction Backend API
+  version: 1.0.0
+  description: 'Users bid on 24-hour auctions published by admins; the highest valid bidder at close wins.
+
+    All responses use `{success, message, data, meta}` or `{success:false, message, errorCode, details}`.
+
+    Money is always a decimal **string** with 2 places. Times are UTC ISO-8601. The server clock is authoritative.
+
+    '
+servers:
+- url: /api/v1
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 8-128 chars. Retrying with the same key returns the original bid (HTTP 200, meta.replayed=true).
+      schema:
+        type: string
+  schemas:
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+        errorCode:
+          type: string
+          example: BID_TOO_LOW
+        details:
+          type: object
+    Envelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data: {}
+        meta:
+          type: object
+    BidRequest:
+      type: object
+      required:
+      - amount
+      properties:
+        amount:
+          type: string
+          example: '12500.00'
+          description: Exactly 2 decimal places
+    ProductInput:
+      type: object
+      required:
+      - name
+      - description
+      - categoryId
+      - condition
+      - startingPrice
+      - minimumIncrement
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        categoryId:
+          type: string
+          format: uuid
+        condition:
+          type: string
+          enum:
+          - NEW
+          - LIKE_NEW
+          - GOOD
+          - FAIR
+          - POOR
+        startingPrice:
+          type: string
+          example: '1000.00'
+        minimumIncrement:
+          type: string
+          example: '100.00'
+        reservePrice:
+          type: string
+          example: '5000.00'
+        currency:
+          type: string
+          example: INR
+    PageMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+    User:
+      type: object
+      properties:
+        id: &id002
+          type: string
+          format: uuid
+        name: &id001
+          type: string
+        email: *id001
+        phone:
+          type: string
+          example: '+919876543210'
+        role:
+          type: string
+          enum:
+          - USER
+          - ADMIN
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - BLOCKED
+        createdAt: &id004
+          type: string
+          format: date-time
+    LoginResult:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        accessToken: *id001
+        refreshToken: *id001
+    TokenPair:
+      type: object
+      properties:
+        accessToken: *id001
+        refreshToken: *id001
+    Category:
+      type: object
+      properties:
+        id: *id002
+        name: *id001
+        slug: *id001
+        description:
+          type: string
+          nullable: true
+        imageUrl:
+          type: string
+          nullable: true
+    AdminCategory:
+      type: object
+      properties:
+        id: *id002
+        name: *id001
+        slug: *id001
+        description: *id001
+        imageUrl: *id001
+        isActive:
+          type: boolean
+        productCount:
+          type: integer
+    Image:
+      type: object
+      properties:
+        id: *id002
+        imageUrl: *id001
+        sortOrder:
+          type: integer
+    Condition:
+      type: string
+      enum:
+      - NEW
+      - LIKE_NEW
+      - GOOD
+      - FAIR
+      - POOR
+    AuctionStatus:
+      type: string
+      enum:
+      - SCHEDULED
+      - ACTIVE
+      - COMPLETED
+      - NO_BIDS
+      - RESERVE_NOT_MET
+      - CANCELLED
+      description: COMPLETED means a winner exists
+    AuctionSummary:
+      type: object
+      properties:
+        id: *id002
+        status:
+          $ref: '#/components/schemas/AuctionStatus'
+        product:
+          type: object
+          properties:
+            id: *id002
+            name: *id001
+            slug: *id001
+            description: *id001
+            condition:
+              $ref: '#/components/schemas/Condition'
+            category:
+              type: object
+              properties:
+                id: *id002
+                name: *id001
+                slug: *id001
+            images:
+              type: array
+              items:
+                $ref: '#/components/schemas/Image'
+        currency:
+          type: string
+          example: INR
+        startingPrice: &id003
+          type: string
+          example: '12500.00'
+          description: Decimal string, 2 places
+        currentHighestBid:
+          type: string
+          example: '12500.00'
+          description: Decimal string, 2 places
+          nullable: true
+        minimumIncrement: *id003
+        minimumNextBid:
+          type: string
+          example: '12500.00'
+          description: null once the auction is no longer open
+          nullable: true
+        bidCount:
+          type: integer
+        startsAt: *id004
+        endsAt: *id004
+        hasReserve:
+          type: boolean
+          description: The reserve amount itself is never public
+        reserveMet:
+          type: boolean
+          nullable: true
+        serverTime:
+          type: string
+          format: date-time
+          description: Use this, not the device clock, for countdowns
+    AuctionDetail:
+      allOf:
+      - $ref: '#/components/schemas/AuctionSummary'
+      - type: object
+        properties:
+          highestBidderAlias:
+            type: string
+            nullable: true
+            example: Bidder 2
+          isHighestBidder:
+            type: boolean
+    AdminAuction:
+      allOf:
+      - $ref: '#/components/schemas/AuctionSummary'
+      - type: object
+        properties:
+          reservePrice:
+            type: string
+            example: '12500.00'
+            description: Decimal string, 2 places
+            nullable: true
+          finalizedAt: *id004
+          cancelReason: *id001
+          cancelledAt: *id004
+          cancelledBy: *id002
+    PlacedBid:
+      type: object
+      properties:
+        bid:
+          type: object
+          properties:
+            id: *id002
+            auctionId: *id002
+            amount: *id003
+            createdAt: *id004
+        auction:
+          type: object
+          properties:
+            currentHighestBid: *id003
+            minimumNextBid: *id003
+            endsAt: *id004
+    PublicBid:
+      type: object
+      properties:
+        id: *id002
+        amount: *id003
+        createdAt: *id004
+        bidder:
+          type: string
+          example: Bidder 1
+        isMine:
+          type: boolean
+    MyBid:
+      type: object
+      properties:
+        id: *id002
+        amount: *id003
+        createdAt: *id004
+        isHighest:
+          type: boolean
+        auction:
+          type: object
+          properties:
+            id: *id002
+            status:
+              $ref: '#/components/schemas/AuctionStatus'
+            endsAt: *id004
+            currentHighestBid: *id003
+            productName: *id001
+    MyAuction:
+      allOf:
+      - $ref: '#/components/schemas/AuctionSummary'
+      - type: object
+        properties:
+          myHighestBid: *id003
+          lostReason:
+            type: string
+            enum:
+            - OUTBID
+            - RESERVE_NOT_MET
+          winningAmount: *id003
+    Notification:
+      type: object
+      properties:
+        id: *id002
+        type:
+          type: string
+          enum:
+          - OUTBID
+          - AUCTION_WON
+          - AUCTION_LOST
+          - AUCTION_CANCELLED
+        title: *id001
+        message: *id001
+        data:
+          type: object
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt: *id004
+    AdminProduct:
+      type: object
+      properties:
+        id: *id002
+        name: *id001
+        slug: *id001
+        description: *id001
+        condition:
+          $ref: '#/components/schemas/Condition'
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - PUBLISHED
+          - ARCHIVED
+        category:
+          $ref: '#/components/schemas/Category'
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/Image'
+        startingPrice: *id003
+        minimumIncrement: *id003
+        reservePrice:
+          type: string
+          example: '12500.00'
+          description: Decimal string, 2 places
+          nullable: true
+        currency: *id001
+        auction:
+          type: object
+          nullable: true
+        createdAt: *id004
+        updatedAt: *id004
+    AdminBid:
+      type: object
+      properties:
+        id: *id002
+        amount: *id003
+        createdAt: *id004
+        user:
+          type: object
+          properties:
+            id: *id002
+            name: *id001
+            email: *id001
+            phone: *id001
+            status: *id001
+    AuctionResult:
+      type: object
+      properties:
+        auctionId: *id002
+        status:
+          $ref: '#/components/schemas/AuctionStatus'
+        finalizedAt: *id004
+        winner:
+          type: object
+          nullable: true
+          properties:
+            user:
+              $ref: '#/components/schemas/User'
+            bidId: *id002
+            amount: *id003
+        highestBid: *id003
+        reservePrice: *id003
+        skippedBids:
+          type: array
+          items:
+            type: object
+          description: Bids ignored because the bidder was blocked at close
+        cancellation:
+          type: object
+          nullable: true
+    Dashboard:
+      type: object
+      properties:
+        totalProducts:
+          type: integer
+        totalCategories:
+          type: integer
+        activeAuctions:
+          type: integer
+        completedAuctions:
+          type: integer
+        auctionsWithNoBids:
+          type: integer
+        totalUsers:
+          type: integer
+        recentBids:
+          type: array
+          items:
+            type: object
+        recentWinners:
+          type: array
+          items:
+            type: object
+    AdminUser:
+      type: object
+      properties:
+        id: *id002
+        name: *id001
+        email: *id001
+        phone: *id001
+        status: *id001
+        createdAt: *id004
+        bidCount:
+          type: integer
+        winCount:
+          type: integer
+  responses:
+    Ok:
+      description: Success
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Envelope'
+    Err:
+      description: Error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+security: []
+paths:
+  /auth/register:
+    post:
+      tags:
+      - Auth
+      summary: Register a user (role is always USER)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - email
+              - phone
+              - password
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                phone:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/User'
+                  meta:
+                    type: object
+        '409':
+          $ref: '#/components/responses/Err'
+        '400': &id005
+          $ref: '#/components/responses/Err'
+  /auth/login:
+    post:
+      tags:
+      - Auth
+      summary: Log in (user or admin)
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/LoginResult'
+                  meta:
+                    type: object
+        '400': *id005
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: *id001
+                password: *id001
+              required:
+              - email
+              - password
+  /auth/refresh:
+    post:
+      tags:
+      - Auth
+      summary: Rotate refresh token and get a new access token
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/TokenPair'
+                  meta:
+                    type: object
+        '400': *id005
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken: *id001
+              required:
+              - refreshToken
+  /auth/logout:
+    post:
+      tags:
+      - Auth
+      summary: Revoke the refresh session
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data: &id008
+                    type: object
+                    nullable: true
+                  meta:
+                    type: object
+        '400': *id005
+        '401': &id006
+          $ref: '#/components/responses/Err'
+        '403': &id007
+          $ref: '#/components/responses/Err'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken: *id001
+              required:
+              - refreshToken
+  /auth/me:
+    get:
+      tags:
+      - Auth
+      summary: Current user
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/User'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /users/me:
+    get:
+      tags:
+      - Users
+      summary: Get profile
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/User'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+    patch:
+      tags:
+      - Users
+      summary: Update name / phone
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/User'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: *id001
+                phone: *id001
+  /users/me/bids:
+    get:
+      tags:
+      - Users
+      summary: My bid history
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MyBid'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /users/me/auctions/active:
+    get:
+      tags:
+      - Users
+      summary: Active auctions I have bid on
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MyAuction'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /users/me/auctions/won:
+    get:
+      tags:
+      - Users
+      summary: Auctions I won
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MyAuction'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /users/me/auctions/lost:
+    get:
+      tags:
+      - Users
+      summary: Auctions I bid on but did not win (lostReason OUTBID or RESERVE_NOT_MET)
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MyAuction'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /users/me/notifications:
+    get:
+      tags:
+      - Users
+      summary: My notifications
+      security:
+      - bearer: []
+      parameters:
+      - name: unread
+        in: query
+        schema:
+          type: string
+          enum:
+          - 'true'
+          - 'false'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /users/me/notifications/{id}/read:
+    patch:
+      tags:
+      - Users
+      summary: Mark notification read
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/Notification'
+                  meta:
+                    type: object
+        '404':
+          $ref: '#/components/responses/Err'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /categories:
+    get:
+      tags:
+      - Catalog
+      summary: List active categories
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Category'
+                  meta:
+                    type: object
+        '400': *id005
+  /categories/{slug}:
+    get:
+      tags:
+      - Catalog
+      summary: Category details
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/Category'
+                    - type: object
+                      properties:
+                        auctions:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/AuctionSummary'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '404':
+          $ref: '#/components/responses/Err'
+  /products:
+    get:
+      tags:
+      - Catalog
+      summary: Browse published products
+      parameters:
+      - name: category
+        in: query
+        schema:
+          type: string
+      - name: search
+        in: query
+        schema:
+          type: string
+      - name: condition
+        in: query
+        description: Comma separated
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminProduct'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+  /products/{id}:
+    get:
+      tags:
+      - Catalog
+      summary: Product details
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminProduct'
+                  meta:
+                    type: object
+        '400': *id005
+        '404':
+          $ref: '#/components/responses/Err'
+  /auctions:
+    get:
+      tags:
+      - Auctions
+      summary: List auctions (default ACTIVE). Only public-safe statuses are filterable.
+      parameters:
+      - name: category
+        in: query
+        schema:
+          type: string
+      - name: search
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - SCHEDULED
+          - COMPLETED
+          - NO_BIDS
+          - RESERVE_NOT_MET
+          default: ACTIVE
+      - name: condition
+        in: query
+        schema:
+          type: string
+      - name: minPrice
+        in: query
+        schema:
+          type: number
+      - name: maxPrice
+        in: query
+        schema:
+          type: number
+      - name: sortBy
+        in: query
+        schema:
+          type: string
+          enum:
+          - endingSoon
+          - newest
+          - highestBid
+          default: endingSoon
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuctionSummary'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+  /auctions/{id}:
+    get:
+      tags:
+      - Auctions
+      summary: Auction details (bearer optional
+      adds isHighestBidder): null
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AuctionDetail'
+                  meta:
+                    type: object
+        '400': *id005
+        '404':
+          $ref: '#/components/responses/Err'
+  /auctions/{id}/bids:
+    get:
+      tags:
+      - Bids
+      summary: Privacy-safe bid history (per-auction aliases)
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PublicBid'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '404':
+          $ref: '#/components/responses/Err'
+    post:
+      tags:
+      - Bids
+      summary: Place a bid
+      description: 'Errors: BID_TOO_LOW, BID_TOO_HIGH, AUCTION_ENDED, AUCTION_NOT_STARTED, AUCTION_CANCELLED, USER_BLOCKED,
+
+        ADMIN_CANNOT_BID, ALREADY_HIGHEST_BIDDER, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_REUSED.
+
+        '
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BidRequest'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/PlacedBid'
+                  meta:
+                    type: object
+        '409':
+          $ref: '#/components/responses/Err'
+        '422':
+          $ref: '#/components/responses/Err'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/categories:
+    get:
+      tags:
+      - Admin
+      summary: List all categories with product counts
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminCategory'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+    post:
+      tags:
+      - Admin
+      summary: Create category
+      security:
+      - bearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminCategory'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: *id001
+                description: *id001
+                imageUrl: *id001
+              required:
+              - name
+  /admin/categories/{id}:
+    patch:
+      tags:
+      - Admin
+      summary: Update category
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminCategory'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: *id001
+                description: *id001
+                imageUrl: *id001
+  /admin/categories/{id}/status:
+    patch:
+      tags:
+      - Admin
+      summary: Activate / deactivate category
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminCategory'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                isActive:
+                  type: boolean
+              required:
+              - isActive
+  /admin/products:
+    get:
+      tags:
+      - Admin
+      summary: List all products
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminProduct'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+    post:
+      tags:
+      - Admin
+      summary: Create product draft (auction terms captured here)
+      security:
+      - bearer: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductInput'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminProduct'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /admin/products/{id}:
+    get:
+      tags:
+      - Admin
+      summary: Product details
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminProduct'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+    patch:
+      tags:
+      - Admin
+      summary: Update a draft (published products allow description only)
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminProduct'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: 'Draft: any ProductInput field. Published: description only.'
+              properties:
+                name: *id001
+                description: *id001
+                categoryId: *id002
+                condition:
+                  $ref: '#/components/schemas/Condition'
+                startingPrice: *id003
+                minimumIncrement: *id003
+                reservePrice: *id003
+                currency: *id001
+    delete:
+      tags:
+      - Admin
+      summary: Delete a draft product
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data: *id008
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/products/{id}/images:
+    post:
+      tags:
+      - Admin
+      summary: Upload up to 8 images (JPEG/PNG/WebP, 5 MB each) as multipart field `images`
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                images:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminProduct'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/products/{id}/images/{imageId}:
+    delete:
+      tags:
+      - Admin
+      summary: Remove an image
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: imageId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminProduct'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/products/{id}/publish:
+    post:
+      tags:
+      - Admin
+      summary: Publish and create the 24-hour auction (optional startsAt, now or later)
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                startsAt:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AuctionSummary'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/products/{id}/archive:
+    patch:
+      tags:
+      - Admin
+      summary: Archive product (rejected while its auction is SCHEDULED/ACTIVE)
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminProduct'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/auctions:
+    get:
+      tags:
+      - Admin
+      summary: List all auctions
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminAuction'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /admin/auctions/{id}:
+    get:
+      tags:
+      - Admin
+      summary: Auction details
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminAuction'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/auctions/{id}/bids:
+    get:
+      tags:
+      - Admin
+      summary: All bids with bidder identities
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminBid'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/auctions/{id}/cancel:
+    post:
+      tags:
+      - Admin
+      summary: Cancel a SCHEDULED/ACTIVE auction (reason required
+      final): null
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminAuction'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/auctions/{id}/result:
+    get:
+      tags:
+      - Admin
+      summary: Winner / no-winner result incl. bids skipped for blocked bidders
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AuctionResult'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/dashboard/summary:
+    get:
+      tags:
+      - Admin
+      summary: Dashboard counts and recent activity
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/Dashboard'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /admin/users:
+    get:
+      tags:
+      - Admin
+      summary: List users with bid/win counts
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminUser'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400': *id005
+        '401': *id006
+        '403': *id007
+  /admin/users/{id}:
+    get:
+      tags:
+      - Admin
+      summary: User and their auction activity
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    type: object
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+  /admin/users/{id}/status:
+    patch:
+      tags:
+      - Admin
+      summary: Block / unblock a user
+      security:
+      - bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message: *id001
+                  data:
+                    $ref: '#/components/schemas/AdminUser'
+                  meta:
+                    type: object
+        '400': *id005
+        '401': *id006
+        '403': *id007
+        '404':
+          $ref: '#/components/responses/Err'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - ACTIVE
+                  - BLOCKED
+              required:
+              - status
+tags:
+- name: Auth
+- name: Users
+- name: Catalog
+- name: Auctions
+- name: Bids
+- name: Admin

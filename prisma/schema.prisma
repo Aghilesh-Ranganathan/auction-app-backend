@@ -1,0 +1,212 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum ProductCondition {
+  NEW
+  LIKE_NEW
+  GOOD
+  FAIR
+  POOR
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AuctionStatus {
+  SCHEDULED
+  ACTIVE
+  COMPLETED
+  NO_BIDS
+  RESERVE_NOT_MET
+  CANCELLED
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String
+  email        String     @unique
+  phone        String     @unique
+  passwordHash String     @map("password_hash")
+  role         Role       @default(USER)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  products      Product[]
+  bids          Bid[]
+  wins          AuctionWinner[]
+  notifications Notification[]
+  sessions      RefreshSession[]
+  cancellations Auction[]        @relation("AuctionCancelledBy")
+
+  @@map("users")
+}
+
+model RefreshSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  familyId   String    @map("family_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz
+  replacedBy String?   @map("replaced_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_sessions")
+}
+
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String   @unique
+  description String?
+  imageUrl    String?  @map("image_url")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id          String           @id @default(uuid()) @db.Uuid
+  categoryId  String           @map("category_id") @db.Uuid
+  createdBy   String           @map("created_by") @db.Uuid
+  name        String
+  slug        String           @unique
+  description String
+  condition   ProductCondition
+  status      ProductStatus    @default(DRAFT)
+  // Auction terms are captured at draft time and frozen on publish.
+  startingPrice    Decimal  @map("starting_price") @db.Decimal(12, 2)
+  minimumIncrement Decimal  @map("minimum_increment") @db.Decimal(12, 2)
+  reservePrice     Decimal? @map("reserve_price") @db.Decimal(12, 2)
+  currency         String   @db.VarChar(3)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  category Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  creator  User           @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  images   ProductImage[]
+  auction  Auction?
+
+  @@index([categoryId, status])
+  @@map("products")
+}
+
+model ProductImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  imageUrl  String   @map("image_url")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, sortOrder])
+  @@map("product_images")
+}
+
+// ADR-0001: winner is stored only in AuctionWinner, not on Auction.
+model Auction {
+  id                String        @id @default(uuid()) @db.Uuid
+  productId         String        @unique @map("product_id") @db.Uuid
+  startingPrice     Decimal       @map("starting_price") @db.Decimal(12, 2)
+  currentHighestBid Decimal?      @map("current_highest_bid") @db.Decimal(12, 2)
+  minimumIncrement  Decimal       @map("minimum_increment") @db.Decimal(12, 2)
+  reservePrice      Decimal?      @map("reserve_price") @db.Decimal(12, 2)
+  currency          String        @db.VarChar(3)
+  startsAt          DateTime      @map("starts_at") @db.Timestamptz
+  endsAt            DateTime      @map("ends_at") @db.Timestamptz
+  status            AuctionStatus
+  finalizedAt       DateTime?     @map("finalized_at") @db.Timestamptz
+  cancelReason      String?       @map("cancel_reason")
+  cancelledById     String?       @map("cancelled_by") @db.Uuid
+  cancelledAt       DateTime?     @map("cancelled_at") @db.Timestamptz
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  product     Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  cancelledBy User?          @relation("AuctionCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  bids        Bid[]
+  winner      AuctionWinner?
+
+  @@index([status, endsAt])
+  @@map("auctions")
+}
+
+model Bid {
+  id             String   @id @default(uuid()) @db.Uuid
+  auctionId      String   @map("auction_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  amount         Decimal  @db.Decimal(12, 2)
+  idempotencyKey String   @map("idempotency_key")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  auction Auction        @relation(fields: [auctionId], references: [id], onDelete: Restrict)
+  user    User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  win     AuctionWinner?
+
+  @@unique([userId, idempotencyKey])
+  @@index([auctionId, amount(sort: Desc), createdAt(sort: Asc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("bids")
+}
+
+model AuctionWinner {
+  id            String   @id @default(uuid()) @db.Uuid
+  auctionId     String   @unique @map("auction_id") @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  winningBidId  String   @unique @map("winning_bid_id") @db.Uuid
+  winningAmount Decimal  @map("winning_amount") @db.Decimal(12, 2)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  bid     Bid     @relation(fields: [winningBidId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@map("auction_winners")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String
+  eventKey  String    @unique @map("event_key")
+  title     String
+  message   String
+  data      Json?
+  readAt    DateTime? @map("read_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
+}
